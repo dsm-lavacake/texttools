@@ -458,7 +458,7 @@ const SqlFormatter = (() => {
         function seg(ts, b, width) {
             const savedFi = fi, savedClause = curClause;
             fi = b + width;
-            let clause = '', inOn = false, between = false, cs = 0, first = true;
+            let clause = '', inOn = false, onEnd = 0, between = false, cs = 0, first = true;
             for (let i = 0; i < ts.length; i++) {
                 const t = ts[i], c = matchAt(ts, i, CLAUSES);
                 if (c) {
@@ -476,21 +476,20 @@ const SqlFormatter = (() => {
                     else if (l === 'between') between = true;
                     else if ((l === 'and' || l === 'or') && cs === 0 && (clause === 'where' || clause === 'having' || inOn)) {
                         if (l === 'and' && between) between = false;   // "between x AND y" stays on one line
-                        else if (l === 'and') {                        // "and" trails the previous line
-                            emitTok(t, ts[i + 1]); nl(b + width); first = false; continue;
-                        } else {
-                            const kw = upper ? l.toUpperCase() : l;
-                            nl(b + width - 1 - kw.length);
+                        else {                                         // and/or drop to their own line, right-aligned
+                            const kw = upper ? l.toUpperCase() : l;    // WHERE/HAVING: to the river; ON: to the end of "on"
+                            nl(inOn ? Math.max(onEnd - kw.length, 0) : b + width - 1 - kw.length);
                             put(kw, 'sql-kw2'); pad = 1; first = false; continue;
                         }
                     }
-                    if (l === 'on' && /join$/.test(clause)) inOn = true;
+                    if (l === 'on' && /join$/.test(clause)) { inOn = true; onEnd = -1; }
                 }
                 if (isP(t, ',') && cs === 0 && BREAK_COMMA.has(clause)) {
                     if (ts[i + 1] && ts[i + 1].k === 'lc') { put(' '); put(ts[i + 1].t, 'sql-comment'); i++; }
                     nl(b + Math.max(width - 2, 0)); put(','); pad = 1; first = false; continue;   // comma right-aligned to the gutter
                 }
                 if (isP(t, '(')) i = paren(ts, i); else emitTok(t, ts[i + 1]);
+                if (inOn && onEnd < 0) onEnd = col;
                 first = false;
             }
             fi = savedFi; curClause = savedClause;
@@ -521,6 +520,7 @@ const SqlFormatter = (() => {
                     nl(0); nl(b + W - 1 - kw.length); put(kw, 'sql-clause'); nl(0); nl(b);
                 } else if (p.ts.length) seg(p.ts, b, W);
             });
+            return b + Math.max(W - 2, 0);   // column of the leading commas
         }
 
         // Split into statements on ';'
@@ -532,8 +532,8 @@ const SqlFormatter = (() => {
         let n = 0;
         stmts.filter(s => s.ts.length).forEach(s => {
             if (n++) { nl(0); nl(0); }
-            stmt(s.ts, 0);
-            if (s.semi) put(';');
+            const gutter = stmt(s.ts, 0);
+            if (s.semi) { nl(gutter); put(';'); }   // semicolon on its own line, in the comma column
         });
 
         return {
@@ -697,7 +697,7 @@ const SqlFormatter = (() => {
         }
 
         const APP_NAME = 'Text Tools';
-        const APP_VERSION = '1.1.0';
+        const APP_VERSION = '1.2.0';
 
         const toolboxRegistry = [
             {
